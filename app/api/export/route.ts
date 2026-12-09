@@ -1,5 +1,6 @@
 import { listAllEntries } from "@/lib/db";
 import { csvCell } from "@/lib/nutrition";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ const HEADER = [
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 // GET /api/export  -> CSV of every log entry (totals already multiplied by servings)
-export async function GET() {
+export const GET = withVisitor(async function GET() {
   const lines = [HEADER.join(",")];
   for (const e of listAllEntries()) {
     lines.push(
@@ -49,4 +50,4 @@ export async function GET() {
       "Cache-Control": "no-store",
     },
   });
-}
+});

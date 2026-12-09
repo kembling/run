@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { dailyTotals } from "@/lib/db";
 import { isValidDateKey, shiftDateKey } from "@/lib/nutrition";
 import type { DayTotals } from "@/lib/types";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET /api/history?end=YYYY-MM-DD&days=7  -> DayTotals[] (one per day, oldest first, zeros for empty days)
-export async function GET(request: Request) {
+export const GET = withVisitor(async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const end = params.get("end");
   const days = Number(params.get("days") ?? 7);
@@ -26,4 +27,4 @@ export async function GET(request: Request) {
     series.push(byDate.get(date) ?? { date, entries: 0, calories: 0, protein: 0, carbs: 0, fat: 0 });
   }
   return NextResponse.json(series);
-}
+});

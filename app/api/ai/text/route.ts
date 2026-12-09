@@ -10,12 +10,13 @@ import {
 } from "@/lib/ai-nutrition";
 import { getAiCache, putAiCache } from "@/lib/db";
 import { aiErrorResponse, geminiModel, generateJson } from "@/lib/gemini";
+import { demoAiGuard, withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // POST /api/ai/text  { description }  -> AiAnalysis
-export async function POST(request: Request) {
+export const POST = withVisitor(async function POST(request: Request) {
   let body: { description?: unknown };
   try {
     body = await request.json();
@@ -36,6 +37,9 @@ export async function POST(request: Request) {
   const hit = safeCacheGet(cacheKey);
   if (hit) return NextResponse.json({ ...hit, cached: true });
 
+  const limited = demoAiGuard(request); // demo mode only: daily AI allowance
+  if (limited) return limited;
+
   try {
     const raw = await generateJson({
       systemInstruction: TEXT_SYSTEM_PROMPT,
@@ -55,7 +59,7 @@ export async function POST(request: Request) {
   } catch (e) {
     return aiErrorResponse(e);
   }
-}
+});
 
 // The cache is an optimisation: a cache failure must never break a lookup.
 function safeCacheGet(key: string): AiAnalysis | undefined {

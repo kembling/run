@@ -62,9 +62,12 @@ app/
   api/backup/route.ts       GET → JSON backup; POST backup → merge-restore
   api/ai/text/route.ts      POST {description} → AI nutrition estimate (cached)
   api/ai/image/route.ts     POST multipart image (+ note) → AI nutrition estimate (cached)
+  api/demo/route.ts         GET demo status ({demo:false} normally); DELETE resets the visitor
+proxy.ts                    Demo mode only: sets the demo_visitor cookie on page loads
 components/
   CalorieTracker.tsx        State owner: date, meal, entries, custom foods, goals, dialogs
-  DailySummary.tsx          Calories vs goal + macro tiles vs goals
+  DailySummary.tsx          Hero: calorie total, macro rows, calorie tape by meal vs goal
+  DemoBanner.tsx            Demo mode only: explanation, Reset sample data, source link
   DateNav.tsx, ThemeToggle.tsx   Day navigation; System → Light → Dark button
   AddFoodPanel.tsx          Meal picker + tabs: Quick add / Describe / Photo, "/" shortcut
   FoodSearch.tsx            Quick add: search, chips, list, ✎/🗑 custom foods, "Ask AI"
@@ -88,7 +91,10 @@ lib/
   image.ts                  Browser-side photo downscale (≤ 1600 px JPEG) before upload
   ai-nutrition.ts           AI schema, prompts, output validation, cache keys, sniffing (pure)
   gemini.ts                 Gemini REST client: key, retries, error mapping (server-only)
-tests/unit/                 nutrition, api (incl. batch, backup), ai (Gemini mocked, cache)
+  visitor.ts                Demo mode: isDemo(), visitor id in AsyncLocalStorage (server-only)
+  demo.ts                   Demo mode: withVisitor() route wrapper, demoAiGuard() AI allowance
+  demo-data.ts              Demo sample meals (14 days), custom foods, goals (pure)
+tests/unit/                 nutrition, api (incl. batch, backup), ai (Gemini mocked, cache), demo
 tests/e2e/                  tracker.spec.ts, ai.spec.ts
 data/                       SQLite database (git-ignored, created on first run)
 docs/                       Architecture + dated decision logs
@@ -103,8 +109,12 @@ docs/                       Architecture + dated decision logs
   at log time, so editing or deleting a food never rewrites history.
 - **settings**: key/value. `goals` is JSON `{calories, protein, carbs, fat}`, default 2000/120/230/65.
 - **ai_cache**: `key, value (AiAnalysis JSON), created_at`; 30-day TTL, pruned on write.
+- **ai_usage**: `day, key, count`; demo mode's daily AI counts (`all`, `ip:…`, `visitor:…`).
 - **Migrations**: `MIGRATIONS` in `lib/db.ts`, tracked by `PRAGMA user_version`
-  (currently 3). **Append new migrations; never edit shipped ones.**
+  (currently 4). **Append new migrations; never edit shipped ones.**
+- **Demo mode** (`DEMO_MODE=1`): `getDb()` opens `data/demo/<visitor>.db` (seeded from
+  `lib/demo-data.ts` on creation) and never the personal database; with no visitor it throws.
+  `ai_cache` and `ai_usage` live in `data/demo/shared.db`. Copies idle 24 h are deleted, max 500.
 
 ## API summary
 
@@ -118,7 +128,8 @@ docs/                       Architecture + dated decision logs
 | GET / PUT | `/api/settings` | `{goals}` | `{goals}` |
 | GET | `/api/history` | `?end=YYYY-MM-DD&days=1..366` | `DayTotals[]` |
 | GET | `/api/export` | | `text/csv` attachment |
-| GET / POST | `/api/backup` | backup JSON (≤ 20 MB) | attachment / `RestoreResult` counts |
+| GET / POST | `/api/backup` | backup JSON (≤ 20 MB; 1 MB in demo) | attachment / `RestoreResult` counts |
+| GET / DELETE | `/api/demo` | | `DemoStatus` / 204 (demo only: reset to samples) |
 
 Bad input returns 400 with `{error}`. Servings must be 0.25–20, and the calorie goal 500–10,000.
 Restore **merges**: it skips entries with the same date + name + created_at and identical
@@ -149,6 +160,10 @@ custom foods, ignores invalid rows (counted), replaces goals, and never deletes.
 - `GEMINI_API_KEY` is read only in `lib/gemini.ts` (server-only) and sent only in the
   `x-goog-api-key` header, never in a URL, log line or response.
 - Only `lib/db.ts` touches SQLite and imports `server-only`. Routes set `runtime = "nodejs"`.
+- **Every route handler is wrapped**: `export const GET = withVisitor(async function GET(…) {…})`.
+  Outside demo mode it does nothing; in demo mode it selects the visitor's database and
+  refuses requests without the cookie (401). A new route that skips it would throw in the demo.
+  AI routes call `demoAiGuard(request)` after the cache lookup, before calling Gemini.
 - Validation is shared by routes and tests: `lib/nutrition.ts` (`parseGoals`,
   `parseCustomFood`, `isMeal`, …) and `lib/backup.ts` (`parseBackup`).
 - Log state lives in `CalorieTracker`. AI lookup state is local to each tab (`useAiLookup`);
@@ -186,6 +201,9 @@ custom foods, ignores invalid rows (counted), replaces goals, and never deletes.
 | `GEMINI_API_KEY` | for AI   | Google AI Studio key. Without it, AI routes return 503.     |
 | `GEMINI_MODEL`   | no       | Overrides the model (default `gemini-3.5-flash-lite`)      |
 | `CALORIE_DB_PATH`| no       | Alternate SQLite file (tests use a temp file)               |
+| `DEMO_MODE`      | no       | `1` = public demo (per-visitor sample data, AI allowance)   |
+| `DEMO_AI_PER_VISITOR` / `_PER_IP` / `_PER_DAY` | no | Demo AI allowance per day (10 / 25 / 150) |
+| `DEMO_DATA_DIR`, `DEMO_SOURCE_URL` | no | Demo data folder (`data/demo`); banner's source link |
 
 ## What's coming next
 

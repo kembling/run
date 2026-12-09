@@ -2,21 +2,22 @@ import { NextResponse } from "next/server";
 import { addEntry, getCustomFood, listEntries } from "@/lib/db";
 import { getFoodById } from "@/lib/foods";
 import { isMeal, isValidDateKey, isValidServings } from "@/lib/nutrition";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET /api/log?date=YYYY-MM-DD  -> LogEntry[]
-export async function GET(request: Request) {
+export const GET = withVisitor(async function GET(request: Request) {
   const date = new URL(request.url).searchParams.get("date");
   if (!isValidDateKey(date)) {
     return NextResponse.json({ error: "Query param `date` must be YYYY-MM-DD" }, { status: 400 });
   }
   return NextResponse.json(listEntries(date));
-}
+});
 
 // POST /api/log  { foodId, servings?, date, meal? }  -> LogEntry
-export async function POST(request: Request) {
+export const POST = withVisitor(async function POST(request: Request) {
   let body: { foodId?: unknown; servings?: unknown; date?: unknown; meal?: unknown };
   try {
     body = await request.json();
@@ -41,4 +42,4 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(addEntry(body.date, food, servings, meal), { status: 201 });
-}
+});

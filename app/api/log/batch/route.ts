@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { addEntries } from "@/lib/db";
 import { isMeal, isValidDateKey, isValidServings, parseCustomFood } from "@/lib/nutrition";
 import type { Food } from "@/lib/types";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ const MAX_ITEMS = 20;
  * Used for AI lookups: the foods aren't in the catalog, so each entry stores the
  * nutrition snapshot it was given (validated with the same rules as custom foods).
  */
-export async function POST(request: Request) {
+export const POST = withVisitor(async function POST(request: Request) {
   let body: { date?: unknown; meal?: unknown; source?: unknown; items?: unknown };
   try {
     body = await request.json();
@@ -50,4 +51,4 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(addEntries(body.date, body.meal, items), { status: 201 });
-}
+});

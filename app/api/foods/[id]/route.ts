@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteCustomFood, updateCustomFood } from "@/lib/db";
 import { parseCustomFood } from "@/lib/nutrition";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 // PUT /api/foods/:id  { name, emoji?, servingSize, calories, protein, carbs, fat }  -> Food
 // Past log entries keep the nutrition they were logged with.
-export async function PUT(request: Request, ctx: Ctx) {
+export const PUT = withVisitor(async function PUT(request: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   let body: unknown;
   try {
@@ -22,11 +23,11 @@ export async function PUT(request: Request, ctx: Ctx) {
   const updated = updateCustomFood(id, parsed.value);
   if (!updated) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(updated);
-}
+});
 
 // DELETE /api/foods/:id  (id like "custom-3")  -> 204. Past log entries are kept.
-export async function DELETE(_request: Request, ctx: Ctx) {
+export const DELETE = withVisitor(async function DELETE(_request: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   if (!deleteCustomFood(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return new NextResponse(null, { status: 204 });
-}
+});

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteEntry, getEntry, updateEntry } from "@/lib/db";
 import { isMeal, isValidServings } from "@/lib/nutrition";
+import { withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ async function parseId(ctx: Ctx): Promise<number | null> {
 }
 
 // PATCH /api/log/:id  { servings?, meal? }  -> LogEntry
-export async function PATCH(request: Request, ctx: Ctx) {
+export const PATCH = withVisitor(async function PATCH(request: Request, ctx: Ctx) {
   const id = await parseId(ctx);
   if (id === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   if (!getEntry(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -40,12 +41,12 @@ export async function PATCH(request: Request, ctx: Ctx) {
       meal: body.meal as Parameters<typeof updateEntry>[1]["meal"],
     })
   );
-}
+});
 
 // DELETE /api/log/:id  -> 204
-export async function DELETE(_request: Request, ctx: Ctx) {
+export const DELETE = withVisitor(async function DELETE(_request: Request, ctx: Ctx) {
   const id = await parseId(ctx);
   if (id === null) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   if (!deleteEntry(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return new NextResponse(null, { status: 204 });
-}
+});

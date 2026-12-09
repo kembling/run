@@ -3,21 +3,45 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKUP_APP, BACKUP_VERSION, type Backup, type ParsedBackup, type RestoreResult } from "./backup";
-import { DEFAULT_GOALS } from "./nutrition";
+import { DEMO_CUSTOM_FOODS, DEMO_GOALS, demoEntries } from "./demo-data";
+import { getFoodById } from "./foods";
+import { DEFAULT_GOALS, toDateKey } from "./nutrition";
 import type { DayTotals, Food, Goals, LogEntry, Meal, NewCustomFood } from "./types";
+import { currentVisitor, isDemo, isVisitorId } from "./visitor";
 
 /**
  * SQLite access layer. Uses Node's built-in `node:sqlite` (Node >= 22.13),
  * so there are no native modules to compile. The database file defaults to
  * ./data/calories.db (override with CALORIE_DB_PATH, e.g. in tests) and is
  * created and migrated automatically on first use.
+ *
+ * Demo mode (DEMO_MODE=1) never opens that file. Each visitor gets
+ * data/demo/<visitor-id>.db, seeded with sample data on first use and deleted after a
+ * day without use; the AI cache and AI usage counts live in data/demo/shared.db.
  */
 
-// Reuse one connection across hot reloads in dev.
-const globalForDb = globalThis as unknown as { __calorieDb?: { path: string; db: DatabaseSync } };
+/** Open connections by file path. Reused across hot reloads in dev; capped for demo mode. */
+const globalForDb = globalThis as unknown as { __calorieDbs?: Map<string, DatabaseSync> };
+const MAX_OPEN = 32;
+
+function mainPath(): string {
+  return process.env.CALORIE_DB_PATH ?? path.join(process.cwd(), "data", "calories.db");
+}
+
+export function demoDir(): string {
+  return process.env.DEMO_DATA_DIR ?? path.join(process.cwd(), "data", "demo");
+}
+
+function visitorPath(visitor: string): string {
+  return path.join(demoDir(), `${visitor}.db`);
+}
 
 function dbPath(): string {
-  return process.env.CALORIE_DB_PATH ?? path.join(process.cwd(), "data", "calories.db");
+  if (!isDemo()) return mainPath();
+  const visitor = currentVisitor();
+  // Fail closed: a demo request without a visitor must never fall back to a real database.
+  if (!visitor) throw new Error("Demo mode: no visitor for this request");
+  return visitorPath(visitor);
 }
 
 /**
@@ -68,6 +92,14 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS idx_log_entries_dedupe ON log_entries(date, created_at);`,
+
+  // 4: AI lookups per day and per key (demo mode's quota; unused otherwise)
+  `CREATE TABLE ai_usage (
+     day   TEXT    NOT NULL,
+     key   TEXT    NOT NULL,
+     count INTEGER NOT NULL,
+     PRIMARY KEY (day, key)
+   );`,
 ];
 
 function migrate(db: DatabaseSync) {
@@ -85,25 +117,195 @@ function migrate(db: DatabaseSync) {
   }
 }
 
-export function getDb(): DatabaseSync {
-  const file = dbPath();
-  const cached = globalForDb.__calorieDb;
-  if (cached && cached.path === file) return cached.db;
-  cached?.db.close();
+function openDbs(): Map<string, DatabaseSync> {
+  return (globalForDb.__calorieDbs ??= new Map());
+}
 
+function open(file: string, seed?: (db: DatabaseSync) => void): DatabaseSync {
+  const dbs = openDbs();
+  const cached = dbs.get(file);
+  if (cached) {
+    // Map order doubles as least-recently-used order.
+    dbs.delete(file);
+    dbs.set(file, cached);
+    return cached;
+  }
+  while (dbs.size >= MAX_OPEN) closeFile(dbs.keys().next().value!);
+
+  const isNew = file === ":memory:" || !fs.existsSync(file);
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL;");
   migrate(db);
-
-  globalForDb.__calorieDb = { path: file, db };
+  if (isNew && seed) seed(db);
+  dbs.set(file, db);
   return db;
 }
 
-/** Close the connection (used by tests to release the file). */
+function closeFile(file: string) {
+  const dbs = openDbs();
+  dbs.get(file)?.close();
+  dbs.delete(file);
+}
+
+/** The current database: your log, or in demo mode this visitor's sample copy. */
+export function getDb(): DatabaseSync {
+  if (!isDemo()) return open(mainPath());
+  const visitor = currentVisitor();
+  if (visitor) lastSeen.set(visitor, Date.now());
+  const file = dbPath();
+  // A new visitor copy is about to be created: enforce the cap now, not at the next sweep.
+  if (!openDbs().has(file) && !fs.existsSync(file)) pruneVisitors(Date.now(), true, 1);
+  return open(file, seedDemo);
+}
+
+/** Shared across visitors in demo mode (AI cache, AI quota); otherwise the main database. */
+function getSharedDb(): DatabaseSync {
+  return isDemo() ? open(path.join(demoDir(), "shared.db")) : open(mainPath());
+}
+
+/** Close every connection (used by tests to release the files). */
 export function closeDb() {
-  globalForDb.__calorieDb?.db.close();
-  globalForDb.__calorieDb = undefined;
+  for (const file of [...openDbs().keys()]) closeFile(file);
+}
+
+// ---------------------------------------------------------------- demo mode
+
+/** A visitor's sample copy is deleted after this long without a request. */
+export const DEMO_IDLE_HOURS = 24;
+/** Never keep more visitor copies than this (oldest go first). */
+const DEMO_MAX_VISITORS = 500;
+const PRUNE_EVERY_MS = 10 * 60_000;
+
+const lastSeen = new Map<string, number>();
+let lastPrune = 0;
+
+/** Fill a new visitor database with two weeks of sample meals, custom foods and goals. */
+function seedDemo(db: DatabaseSync) {
+  const created = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    const customIds = DEMO_CUSTOM_FOODS.map((f) =>
+      Number(
+        db
+          .prepare(
+            `INSERT INTO custom_foods (name, emoji, serving_size, calories, protein, carbs, fat, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(f.name, f.emoji, f.servingSize, f.calories, f.protein, f.carbs, f.fat, created).lastInsertRowid
+      )
+    );
+    const insert = db.prepare(
+      `INSERT INTO log_entries
+        (date, meal, food_id, name, emoji, serving_size, servings, calories, protein, carbs, fat, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const e of demoEntries(toDateKey(new Date()))) {
+      const food: (NewCustomFood & { id: string }) | undefined =
+        "catalog" in e.food
+          ? getFoodById(e.food.catalog)
+          : { ...DEMO_CUSTOM_FOODS[e.food.custom], id: `${CUSTOM_PREFIX}${customIds[e.food.custom]}` };
+      if (!food) continue;
+      insert.run(e.date, e.meal, food.id, food.name, food.emoji, food.servingSize, e.servings,
+                 food.calories, food.protein, food.carbs, food.fat, e.createdAt);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(GOALS_KEY, JSON.stringify(DEMO_GOALS));
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+function removeFiles(file: string) {
+  closeFile(file);
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      fs.rmSync(f, { force: true });
+    } catch {
+      /* in use on Windows; the next prune retries */
+    }
+  }
+}
+
+/** Throw away a visitor's sample copy; the next request starts fresh from the sample data. */
+export function resetVisitor(visitor: string) {
+  if (!isVisitorId(visitor)) return;
+  lastSeen.delete(visitor);
+  removeFiles(visitorPath(visitor));
+}
+
+/**
+ * Delete visitor copies idle for DEMO_IDLE_HOURS, and the oldest beyond DEMO_MAX_VISITORS.
+ * Cheap to call on every request: it only scans the folder every few minutes.
+ * `reserve` leaves room under the cap for copies about to be created.
+ */
+export function pruneVisitors(now = Date.now(), force = false, reserve = 0) {
+  if (!force && now - lastPrune < PRUNE_EVERY_MS) return;
+  lastPrune = now;
+  let files: string[];
+  try {
+    files = fs.readdirSync(demoDir());
+  } catch {
+    return;
+  }
+  const visitors = files
+    .filter((f) => f.endsWith(".db") && isVisitorId(f.slice(0, -3)))
+    .map((f) => {
+      const id = f.slice(0, -3);
+      const file = visitorPath(id);
+      const mtimes = [file, `${file}-wal`].map((p) => {
+        try {
+          return fs.statSync(p).mtimeMs;
+        } catch {
+          return 0;
+        }
+      });
+      return { id, active: Math.max(lastSeen.get(id) ?? 0, ...mtimes) };
+    })
+    .sort((a, b) => b.active - a.active); // most recent first
+  visitors.forEach((v, i) => {
+    if (now - v.active > DEMO_IDLE_HOURS * 3_600_000 || i >= DEMO_MAX_VISITORS - reserve) resetVisitor(v.id);
+  });
+}
+
+/**
+ * Count one AI lookup against every limit, or refuse if any is reached.
+ * Keys look like "all", "ip:1.2.3.4", "visitor:<id>"; counts are per UTC day.
+ */
+export function takeAiQuota(limits: { key: string; max: number }[]): { ok: true } | { ok: false; key: string } {
+  const db = getSharedDb();
+  const day = new Date().toISOString().slice(0, 10);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("DELETE FROM ai_usage WHERE day < ?").run(day);
+    const read = db.prepare("SELECT count FROM ai_usage WHERE day = ? AND key = ?");
+    for (const { key, max } of limits) {
+      const row = read.get(day, key) as { count: number } | undefined;
+      if ((row?.count ?? 0) >= max) {
+        db.exec("ROLLBACK");
+        return { ok: false, key };
+      }
+    }
+    const bump = db.prepare(
+      `INSERT INTO ai_usage (day, key, count) VALUES (?, ?, 1)
+       ON CONFLICT(day, key) DO UPDATE SET count = count + 1`
+    );
+    for (const { key } of limits) bump.run(day, key);
+    db.exec("COMMIT");
+    return { ok: true };
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+export function aiUsage(key: string): number {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = getSharedDb().prepare("SELECT count FROM ai_usage WHERE day = ? AND key = ?").get(day, key) as
+    | { count: number }
+    | undefined;
+  return row?.count ?? 0;
 }
 
 // ---------------------------------------------------------------- log entries
@@ -385,7 +587,7 @@ function cacheCutoff(): string {
 }
 
 export function getAiCache<T>(key: string): T | undefined {
-  const row = getDb()
+  const row = getSharedDb()
     .prepare("SELECT value FROM ai_cache WHERE key = ? AND created_at >= ?")
     .get(key, cacheCutoff()) as { value: string } | undefined;
   if (!row) return undefined;
@@ -397,7 +599,7 @@ export function getAiCache<T>(key: string): T | undefined {
 }
 
 export function putAiCache(key: string, value: unknown) {
-  const db = getDb();
+  const db = getSharedDb();
   db.prepare("DELETE FROM ai_cache WHERE created_at < ?").run(cacheCutoff());
   db.prepare(
     `INSERT INTO ai_cache (key, value, created_at) VALUES (?, ?, ?)

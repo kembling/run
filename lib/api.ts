@@ -1,3 +1,4 @@
+import type { DemoStatus } from "@/app/api/demo/route";
 import type { AiAnalysis } from "./ai-nutrition";
 import type { RestoreResult } from "./backup";
 import type { DayTotals, Food, Goals, LogEntry, Meal, NewCustomFood } from "./types";
@@ -78,6 +79,10 @@ export const api = {
     if (note.trim()) form.append("note", note.trim());
     return request<AiAnalysis>("/api/ai/image", { method: "POST", body: form, signal });
   },
+
+  // Demo mode (public portfolio demo): status, and reset to the sample data
+  demoStatus: () => request<DemoStatus>("/api/demo"),
+  resetDemo: () => request<void>("/api/demo", { method: "DELETE" }),
 };
 
 /** Turn any error from an AI call into a short, friendly sentence for the UI. */
@@ -94,7 +99,10 @@ export function friendlyAiError(e: unknown, kind: "text" | "photo"): string {
       case 415:
         return "That file isn't a supported image. Please use a JPEG, PNG, WebP or HEIC photo.";
       case 429:
-        return "The AI has hit its usage limit for now. Please wait a minute and try again.";
+        // The demo's own daily allowance explains itself; otherwise it's Gemini's rate limit.
+        return e.data.code === "demo-limit"
+          ? e.message
+          : "The AI has hit its usage limit for now. Please wait a minute and try again.";
       case 503:
         return e.message.includes("GEMINI_API_KEY")
           ? "AI lookup isn't set up yet: add GEMINI_API_KEY to .env and restart the server."

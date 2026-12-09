@@ -49,7 +49,7 @@ afterAll(() => {
 describe("database", () => {
   it("runs every migration", () => {
     const { user_version } = getDb().prepare("PRAGMA user_version").get() as { user_version: number };
-    expect(user_version).toBe(3);
+    expect(user_version).toBe(4);
   });
 });
 

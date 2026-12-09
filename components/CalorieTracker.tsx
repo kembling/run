@@ -14,6 +14,8 @@ import GoalsDialog from "./GoalsDialog";
 import CustomFoodDialog from "./CustomFoodDialog";
 import DataDialog from "./DataDialog";
 import ThemeToggle from "./ThemeToggle";
+import DemoBanner from "./DemoBanner";
+import type { DemoStatus } from "@/app/api/demo/route";
 
 const byName = (a: Food, b: Food) => a.name.localeCompare(b.name);
 
@@ -78,6 +80,20 @@ export default function CalorieTracker() {
     api.getGoals().then(setGoals).catch(fail);
     setDataVersion((v) => v + 1);
   }, [fail]);
+
+  // Demo mode (public portfolio deployment) shows a banner; a 404 or error just means "not a demo".
+  const [demo, setDemo] = useState<DemoStatus | null>(null);
+  useEffect(() => {
+    api.demoStatus().then((s) => setDemo(s.demo ? s : null)).catch(() => setDemo(null));
+  }, []);
+  const handleResetDemo = useCallback(async () => {
+    try {
+      await api.resetDemo();
+      handleRestored();
+    } catch (e) {
+      fail(e);
+    }
+  }, [fail, handleRestored]);
 
   // Load entries whenever the date changes.
   useEffect(() => {
@@ -253,6 +269,7 @@ export default function CalorieTracker() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 lg:py-8">
+      {demo && <DemoBanner status={demo} onReset={handleResetDemo} />}
       <header className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
         <h1 className="text-base font-semibold">Calorie Tracker</h1>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -313,7 +330,7 @@ export default function CalorieTracker() {
         </div>
       </main>
 
-      <DataDialog open={dataOpen} onClose={() => setDataOpen(false)} onRestored={handleRestored} />
+      <DataDialog open={dataOpen} onClose={() => setDataOpen(false)} onRestored={handleRestored} demo={demo !== null} />
       <GoalsDialog open={goalsOpen} goals={goals} onClose={() => setGoalsOpen(false)} onSave={handleSaveGoals} />
       <CustomFoodDialog
         open={customDialog !== null}

@@ -4,7 +4,7 @@ A calorie and macro tracker where you can log a meal three ways: pick it from a 
 it in plain English, or take a photo. Google Gemini estimates the nutrition for descriptions and
 photos, and you confirm each item before anything is saved.
 
-Built with Next.js 16, React 19, TypeScript and SQLite, with 80 automated tests.
+Built with Next.js 16, React 19, TypeScript and SQLite, with 89 automated tests.
 
 ![The tracker in the light theme: today's calories as a ruler-style bar filled meal by meal, the Add food panel and the food log](docs/screenshots/desktop-light.png)
 
@@ -42,9 +42,12 @@ Built with Next.js 16, React 19, TypeScript and SQLite, with 80 automated tests.
 - **Accessible charts.** Colour is never the only cue: segments and over-goal days are
   labelled in text, and the chart has a screen-reader table. Chart colours were checked
   for colour-blind separation and contrast in both themes.
-- **Tested.** 63 Vitest tests cover the logic and every API route against a temporary
-  database. 17 Playwright tests run the full journey in a real browser, with the AI
-  mocked.
+- **A safe public demo.** With `DEMO_MODE=1`, every visitor gets a private copy of the sample
+  data, deleted after a day without use. AI lookups have a daily allowance per visitor,
+  per network address and in total, and cached answers don't count against it.
+- **Tested.** 72 Vitest tests cover the logic, every API route and the demo mode against
+  temporary databases. 17 Playwright tests run the full journey in a real browser, with the
+  AI mocked.
 - **Small footprint.** Four runtime dependencies (`next`, `react`, `react-dom`,
   `server-only`). The database is Node's built-in `node:sqlite`, and Gemini is called over
   plain REST with no SDK.
@@ -135,6 +138,31 @@ the top of the page opens *Your data*:
   and restoring the same file twice won't create duplicates. Your goals are set to the ones
   in the backup.
 - **Export CSV** downloads every entry for a spreadsheet.
+
+## Public demo mode
+
+The app has no login, so it shouldn't go online as it is. Demo mode makes it safe to put
+online as a portfolio demo. Start it with `DEMO_MODE=1`:
+
+- Each browser gets its own copy of two weeks of sample meals, picked by a cookie. Visitors
+  never see each other's changes, and your own `data/calories.db` is never opened.
+- A banner explains the demo and offers **Reset sample data** and a link to the source.
+- A copy is deleted after 24 hours without use, and at most 500 are kept.
+- AI lookups have a daily allowance. Repeat questions are answered from a shared cache and
+  don't count.
+- Backups restored in the demo are limited to 1 MB.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DEMO_MODE` | off | `1` turns demo mode on |
+| `DEMO_AI_PER_VISITOR` | 10 | AI lookups per browser per day |
+| `DEMO_AI_PER_IP` | 25 | AI lookups per network address per day |
+| `DEMO_AI_PER_DAY` | 150 | AI lookups for the whole demo per day |
+| `DEMO_DATA_DIR` | `data/demo` | Where visitor copies and the shared AI cache are kept |
+| `DEMO_SOURCE_URL` | this repository | The banner's source code link |
+
+For the demo, use a separate Gemini key on the free tier (no billing). If its quota runs
+out, the AI features pause, but nothing is charged.
 
 ## Development
 

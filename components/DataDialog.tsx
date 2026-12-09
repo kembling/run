@@ -10,6 +10,8 @@ interface Props {
   onClose: () => void;
   /** Called after a successful restore so the page can reload its data. */
   onRestored: () => void;
+  /** Public demo: data lives on the server per browser, not on "this computer". */
+  demo?: boolean;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -29,7 +31,7 @@ const linkButton =
   "flex items-center gap-3 rounded-lg border border-stone-200 px-4 py-3 text-left hover:border-brand-500 hover:bg-brand-50";
 
 /** Export (CSV, JSON backup) and restore. Restore merges and never deletes. */
-export default function DataDialog({ open, onClose, onRestored }: Props) {
+export default function DataDialog({ open, onClose, onRestored, demo = false }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -60,7 +62,13 @@ export default function DataDialog({ open, onClose, onRestored }: Props) {
     >
       <div className="space-y-3">
         <p className="text-sm text-stone-500">
-          Everything is stored on this computer in <code className="text-xs">data/calories.db</code>.
+          {demo ? (
+            "In this demo, your data is kept on the server for this browser only, and cleared after a day without use."
+          ) : (
+            <>
+              Everything is stored on this computer in <code className="text-xs">data/calories.db</code>.
+            </>
+          )}
         </p>
         <a href="/api/backup" download className={linkButton}>
           <span className="text-xl" aria-hidden>

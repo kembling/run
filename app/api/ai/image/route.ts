@@ -13,6 +13,7 @@ import {
 } from "@/lib/ai-nutrition";
 import { getAiCache, putAiCache } from "@/lib/db";
 import { aiErrorResponse, geminiModel, generateJson } from "@/lib/gemini";
+import { demoAiGuard, withVisitor } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 const MB = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 
 // POST /api/ai/image  multipart/form-data: image=<file> (required), note=<text> (optional)  -> AiAnalysis
-export async function POST(request: Request) {
+export const POST = withVisitor(async function POST(request: Request) {
   // Reject oversized uploads before buffering the body (multipart overhead allowance: 64 KB).
   const declared = Number(request.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES + 64 * 1024) {
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
     /* cache is optional */
   }
 
+  const limited = demoAiGuard(request); // demo mode only: daily AI allowance
+  if (limited) return limited;
+
   try {
     const raw = await generateJson({
       systemInstruction: IMAGE_SYSTEM_PROMPT,
@@ -95,4 +99,4 @@ export async function POST(request: Request) {
   } catch (e) {
     return aiErrorResponse(e);
   }
-}
+});
