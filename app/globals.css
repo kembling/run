@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens: "plum and yolk".
+ *  - Plum carries structure and data (links, focus, the calorie tape, the history bars).
+ *  - Yolk is reserved for the add action (+ buttons, "Add N items", Save), always with ink text.
+ *  - The stone scale is re-tinted to cool plum-greys, so every existing stone-* class follows.
+ * Text pairs were checked for WCAG contrast (muted text ≥ 5:1 on page and card, both themes).
+ */
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+
+  --color-stone-50: #f4f3f6;
+  --color-stone-100: #ece9ef;
+  --color-stone-200: #dedae3;
+  --color-stone-300: #c9c3cf;
+  --color-stone-400: #8c8492;
+  --color-stone-500: #6e6575;
+  --color-stone-600: #574f5d;
+  --color-stone-700: #443c4a;
+  --color-stone-800: #2f2834;
+  --color-stone-900: #221a27;
+
+  --color-brand-50: #f5eef6;
+  --color-brand-100: #e9dbec;
+  --color-brand-500: #915e9a;
+  --color-brand-600: #6a3573;
+  --color-brand-700: #55285e;
+
+  --color-yolk: #f5c02a;
+  --color-yolk-hover: #e8ae0c;
+  --color-on-yolk: #221a27;
+
+  --color-red-500: #c8372b;
+  --color-red-600: #b42318;
+}
+
+/*
+ * Data colours, validated with the dataviz palette validator against each theme's card surface.
+ *  Tape (ordinal, breakfast → snacks; later in the day = stronger):
+ *    light #cf9fd8 #ab6bb8 #80398f #521a5e on #ffffff   dark #6e3a7a #9a5ca8 #c48ccf #e8c3ee on #201a24
+ *  History bars (one series + selected step):
+ *    light #b673c3 / #803c8f on #ffffff (all pass)
+ *    dark  #8a4999 / #c27ecd on #201a24 (contrast WARN, covered by value labels, tooltip and the sr-only table)
+ */
+:root {
+  color-scheme: light;
+  --chart-bar: #b673c3;
+  --chart-bar-selected: #803c8f;
+  --meal-breakfast: #cf9fd8;
+  --meal-lunch: #ab6bb8;
+  --meal-dinner: #80398f;
+  --meal-snacks: #521a5e;
+}
+
+/*
+ * Dark mode. Tailwind v4 utilities read colours from CSS variables, so dark mode
+ * re-points the palette the UI uses instead of adding `dark:` to every class.
+ * `white` is the card surface, and the stone scale is re-stepped (not simply inverted) so
+ * page < card < chip < border stay distinct. The theme is set on <html data-theme> by
+ * the inline script in app/layout.tsx (stored choice, else the system setting).
+ * Unlayered, so it wins over Tailwind's @layer theme defaults.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --chart-bar: #8a4999;
+  --chart-bar-selected: #c27ecd;
+  --meal-breakfast: #6e3a7a;
+  --meal-lunch: #9a5ca8;
+  --meal-dinner: #c48ccf;
+  --meal-snacks: #e8c3ee;
+
+  --color-white: #201a24;
+  --color-stone-50: #151118;
+  --color-stone-100: #2c2531;
+  --color-stone-200: #3a3240;
+  --color-stone-300: #4e4555;
+  --color-stone-400: #958c9b;
+  --color-stone-500: #ada5b2;
+  --color-stone-600: #c6bfcb;
+  --color-stone-700: #d9d3dd;
+  --color-stone-800: #e9e5ec;
+  --color-stone-900: #f5f2f7;
+
+  --color-brand-50: #2b1a30;
+  --color-brand-100: #3e2645;
+  --color-brand-500: #b98fc0;
+  --color-brand-600: #8e5a97;
+  --color-brand-700: #d7b5dd;
+
+  --color-red-50: #2a1111;
+  --color-red-200: #6b1f1f;
+  --color-red-500: #f87171;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-amber-50: #2a1c06;
+  --color-amber-100: #3f2a08;
+  --color-amber-500: #fbbf24;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}
+
+/* Numbers are the content: Archivo's condensed width, heavy, with tabular figures. */
+.figure {
+  font-variation-settings: "wdth" 68;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
