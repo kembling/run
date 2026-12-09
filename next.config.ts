@@ -29,6 +29,13 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   // node:sqlite is a Node built-in; keep it out of the server bundle.
   serverExternalPackages: ["node:sqlite"],
+  // `npm run package:namecheap` builds a self-contained server (scripts/package-namecheap.mjs).
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  // Never trace local databases (the real food log, demo copies) or secrets into a bundle.
+  outputFileTracingExcludes: {
+    "/*": ["./data/**/*", "./deploy/**/*", "./.env*"],
+    "next-server": ["./data/**/*", "./deploy/**/*", "./.env*"],
+  },
 };
 
 export default nextConfig;

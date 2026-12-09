@@ -39,3 +39,6 @@ next-env.d.ts
 # Local SQLite database (per-machine data)
 data/
 
+# Hosting bundles (npm run package:namecheap)
+deploy/
+

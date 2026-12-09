@@ -23,6 +23,7 @@ npm run dev          # http://localhost:3000 (phones on the same Wi-Fi: http://<
 | ------------------- | ----------------------------------------------------------- |
 | `npm run dev:https` | Dev server with a self-signed HTTPS cert (needed to install as an app) |
 | `npm run build`     | Production build (`npm start` serves it)                    |
+| `npm run package:namecheap` | Standalone build → `deploy/calorie-tracker-namecheap.zip` (no `.env`, no `data/`); see `docs/deploy-namecheap.md` |
 | `npm run typecheck` | `tsc --noEmit`                                              |
 | `npm test`          | Vitest: logic + every API route against a temp database     |
 | `npm run test:e2e`  | Playwright: full journey on port 3100, temp DB, AI routes mocked |
@@ -221,3 +222,4 @@ The original roadmap is done (see `docs/2026-12-09-finishing-the-roadmap.md`). O
   meals, goals, custom foods, history, export, tests
 - `docs/2026-12-08-gemini-ai-lookup.md`, `docs/2026-12-08-ai-frontend.md`: AI API and UI
 - `docs/2026-12-09-finishing-the-roadmap.md`: edit foods, history ranges, backup, dark mode, PWA, AI cache
+- `docs/deploy-namecheap.md`: hosting the demo on Namecheap cPanel (Node.js App / Passenger)

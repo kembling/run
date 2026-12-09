@@ -41,7 +41,9 @@
     ".next-shot/types/**/*.ts",
     ".next-shot/dev/types/**/*.ts",
     ".next-build/types/**/*.ts",
-    ".next-build/dev/types/**/*.ts"
+    ".next-build/dev/types/**/*.ts",
+    ".next-bundle/types/**/*.ts",
+    ".next-bundle/dev/types/**/*.ts"
   ],
   "exclude": [
     ".next-e2e",
